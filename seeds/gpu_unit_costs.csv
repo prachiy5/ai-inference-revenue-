@@ -1,0 +1,5 @@
+gpu_type,cost_per_gpu_hour_usd,effective_from,effective_to
+h100-80gb,2.10,2025-01-01,2026-01-01
+h100-80gb,1.85,2026-01-01,
+a100-80gb,1.30,2025-01-01,
+l4,0.35,2025-01-01,

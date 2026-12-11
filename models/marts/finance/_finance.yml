@@ -1,0 +1,229 @@
+version: 2
+
+models:
+  - name: fct_account_monthly_revenue
+    description: >
+      Billable revenue and ARR per account per month. ARR = committed ARR (monthly commit x 12) +
+      usage ARR (trailing-3-month average of usage billed above the commit, x 12).
+    access: public
+    config:
+      contract: {enforced: true}
+    data_tests:
+      - expression_is_true:
+          arguments:
+            expression: "billable_revenue_usd >= committed_revenue_usd"
+    columns:
+      - name: account_month_id
+        data_type: varchar
+        constraints: [{type: not_null}]
+        data_tests: [unique]
+      - name: account_id
+        data_type: varchar
+        constraints: [{type: not_null}]
+      - name: revenue_month
+        data_type: date
+        constraints: [{type: not_null}]
+      - name: segment
+        data_type: varchar
+      - name: region
+        data_type: varchar
+      - name: plan_type
+        data_type: varchar
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [committed_spend, payg]
+      - name: contract_id
+        data_type: varchar
+      - name: usage_list_usd
+        data_type: decimal(18, 2)
+      - name: serverless_list_usd
+        data_type: decimal(18, 2)
+      - name: dedicated_list_usd
+        data_type: decimal(18, 2)
+      - name: discount_usd
+        data_type: decimal(18, 2)
+      - name: committed_revenue_usd
+        data_type: decimal(18, 2)
+        description: The monthly minimum the customer committed to (0 for pay-as-you-go).
+      - name: commit_true_up_usd
+        data_type: decimal(18, 2)
+        description: Charged when discounted usage is below the commit.
+      - name: overage_revenue_usd
+        data_type: decimal(18, 2)
+        description: Discounted usage above the commit.
+      - name: usage_revenue_usd
+        data_type: decimal(18, 2)
+      - name: billable_revenue_usd
+        data_type: decimal(18, 2)
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+      - name: committed_arr_usd
+        data_type: decimal(18, 2)
+      - name: usage_arr_usd
+        data_type: decimal(18, 2)
+      - name: arr_usd
+        data_type: decimal(18, 2)
+
+  - name: fct_arr_movements
+    description: Why each account's ARR changed this month (new, expansion, contraction, churn, reactivation).
+    access: public
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: account_month_id
+        data_type: varchar
+        constraints: [{type: not_null}]
+        data_tests: [unique]
+      - name: account_id
+        data_type: varchar
+      - name: revenue_month
+        data_type: date
+      - name: segment
+        data_type: varchar
+      - name: opening_arr_usd
+        data_type: decimal(18, 2)
+      - name: closing_arr_usd
+        data_type: decimal(18, 2)
+      - name: arr_change_usd
+        data_type: decimal(18, 2)
+      - name: movement_type
+        data_type: varchar
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [new, expansion, contraction, churn, reactivation, flat]
+
+  - name: fct_arr_bridge_monthly
+    description: The ARR waterfall per month. A singular test checks opening + movements = closing every month.
+    access: public
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: revenue_month
+        data_type: date
+        constraints: [{type: not_null}]
+        data_tests: [unique]
+      - name: opening_arr_usd
+        data_type: decimal(18, 2)
+      - name: new_arr_usd
+        data_type: decimal(18, 2)
+      - name: expansion_arr_usd
+        data_type: decimal(18, 2)
+      - name: reactivation_arr_usd
+        data_type: decimal(18, 2)
+      - name: contraction_arr_usd
+        data_type: decimal(18, 2)
+      - name: churned_arr_usd
+        data_type: decimal(18, 2)
+      - name: closing_arr_usd
+        data_type: decimal(18, 2)
+      - name: new_accounts
+        data_type: integer
+      - name: churned_accounts
+        data_type: integer
+
+  - name: fct_net_revenue_retention
+    description: Trailing-12-month net and gross revenue retention, overall (segment = 'all') and by segment.
+    access: public
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: retention_id
+        data_type: varchar
+        constraints: [{type: not_null}]
+        data_tests: [unique]
+      - name: revenue_month
+        data_type: date
+      - name: segment
+        data_type: varchar
+      - name: cohort_accounts
+        data_type: integer
+      - name: churned_accounts
+        data_type: integer
+      - name: starting_arr_usd
+        data_type: decimal(18, 2)
+      - name: ending_arr_usd
+        data_type: decimal(18, 2)
+      - name: net_revenue_retention
+        data_type: decimal(9, 4)
+      - name: gross_revenue_retention
+        data_type: decimal(9, 4)
+        description: Can never exceed 100%, because expansion is not counted.
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1
+
+  - name: fct_billing_reconciliation
+    description: >
+      Revenue assurance. Compares what metering says each account should be billed with what the billing
+      system invoiced, and splits the gap into usage that arrived after the invoice run and billing errors.
+    access: public
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: reconciliation_id
+        data_type: varchar
+        constraints: [{type: not_null}]
+        data_tests: [unique]
+      - name: account_id
+        data_type: varchar
+        constraints: [{type: not_null}]
+      - name: billing_month
+        data_type: date
+        constraints: [{type: not_null}]
+      - name: plan_type
+        data_type: varchar
+      - name: invoice_count
+        data_type: integer
+      - name: invoice_ids
+        data_type: varchar
+      - name: expected_billable_usd
+        data_type: decimal(18, 2)
+      - name: expected_at_invoice_run_usd
+        data_type: decimal(18, 2)
+      - name: invoiced_usd
+        data_type: decimal(18, 2)
+      - name: total_variance_usd
+        data_type: decimal(18, 2)
+      - name: late_usage_gap_usd
+        data_type: decimal(18, 2)
+        description: Revenue we could not invoice because the usage arrived after the invoice ran.
+      - name: billing_error_usd
+        data_type: decimal(18, 2)
+        description: Positive = customer was overcharged. Negative = we under-charged.
+      - name: reconciliation_status
+        data_type: varchar
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [matched, late_usage_not_invoiced, overbilled, underbilled, missing_invoice,
+                         duplicate_invoice, not_yet_invoiced]
+
+unit_tests:
+  - name: test_arr_movement_classification
+    description: One account walks through every movement type.
+    model: fct_arr_movements
+    given:
+      - input: ref('fct_account_monthly_revenue')
+        rows:
+          - {account_id: A, segment: startup, revenue_month: "2026-01-01", arr_usd: 0}
+          - {account_id: A, segment: startup, revenue_month: "2026-02-01", arr_usd: 1200}
+          - {account_id: A, segment: startup, revenue_month: "2026-03-01", arr_usd: 2400}
+          - {account_id: A, segment: startup, revenue_month: "2026-04-01", arr_usd: 1800}
+          - {account_id: A, segment: startup, revenue_month: "2026-05-01", arr_usd: 1800}
+          - {account_id: A, segment: startup, revenue_month: "2026-06-01", arr_usd: 0}
+          - {account_id: A, segment: startup, revenue_month: "2026-07-01", arr_usd: 0}
+          - {account_id: A, segment: startup, revenue_month: "2026-08-01", arr_usd: 600}
+    expect:
+      rows:
+        - {revenue_month: "2026-02-01", movement_type: new, arr_change_usd: 1200}
+        - {revenue_month: "2026-03-01", movement_type: expansion, arr_change_usd: 1200}
+        - {revenue_month: "2026-04-01", movement_type: contraction, arr_change_usd: -600}
+        - {revenue_month: "2026-05-01", movement_type: flat, arr_change_usd: 0}
+        - {revenue_month: "2026-06-01", movement_type: churn, arr_change_usd: -1800}
+        - {revenue_month: "2026-08-01", movement_type: reactivation, arr_change_usd: 600}

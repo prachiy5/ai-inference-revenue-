@@ -1,0 +1,8 @@
+# Runs fully local and free: DuckDB is an in-process database file.
+inference_revenue:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('DBT_DUCKDB_PATH', 'kestrel.duckdb') }}"
+      threads: 4

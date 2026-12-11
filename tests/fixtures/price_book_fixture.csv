@@ -1,0 +1,17 @@
+price_id,product_line,sku,usage_unit,unit_price_usd,effective_from,effective_to
+P001,serverless,llama-3.1-8b-instruct,input_tokens_1m,0.10,2025-01-01,
+P002,serverless,llama-3.1-8b-instruct,output_tokens_1m,0.10,2025-01-01,
+P003,serverless,llama-3.1-70b-instruct,input_tokens_1m,0.88,2025-01-01,2026-06-01
+P004,serverless,llama-3.1-70b-instruct,output_tokens_1m,0.88,2025-01-01,2026-06-01
+P005,serverless,llama-3.1-70b-instruct,input_tokens_1m,0.60,2026-06-01,
+P006,serverless,llama-3.1-70b-instruct,output_tokens_1m,0.60,2026-06-01,
+P007,serverless,qwen-2.5-72b-instruct,input_tokens_1m,0.90,2025-01-01,
+P008,serverless,qwen-2.5-72b-instruct,output_tokens_1m,0.90,2025-01-01,
+P009,serverless,deepseek-v3,input_tokens_1m,0.50,2025-07-01,
+P010,serverless,deepseek-v3,output_tokens_1m,1.50,2025-07-01,
+P011,serverless,gpt-oss-120b,input_tokens_1m,0.15,2025-10-01,
+P012,serverless,gpt-oss-120b,output_tokens_1m,0.60,2025-10-01,
+P013,dedicated,h100-80gb,gpu_hour,3.95,2025-01-01,2026-04-01
+P014,dedicated,h100-80gb,gpu_hour,3.25,2026-04-01,
+P015,dedicated,a100-80gb,gpu_hour,2.40,2025-01-01,
+P016,dedicated,l4,gpu_hour,0.80,2025-01-01,

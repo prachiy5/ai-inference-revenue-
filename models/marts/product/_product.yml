@@ -1,0 +1,37 @@
+version: 2
+
+models:
+  - name: fct_gpu_unit_economics
+    description: Dedicated GPU hours, list revenue, compute cost and gross margin per month and GPU type.
+    access: public
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: gpu_month_id
+        data_type: varchar
+        constraints: [{type: not_null}]
+        data_tests: [unique]
+      - name: usage_month
+        data_type: date
+      - name: gpu_type
+        data_type: varchar
+      - name: active_accounts
+        data_type: integer
+      - name: gpu_hours
+        data_type: double
+      - name: list_revenue_usd
+        data_type: decimal(18, 2)
+      - name: compute_cost_usd
+        data_type: decimal(18, 2)
+        data_tests: [not_null]
+      - name: gross_margin_usd
+        data_type: decimal(18, 2)
+      - name: gross_margin_pct
+        data_type: decimal(9, 4)
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: -1
+                max_value: 1
+      - name: revenue_per_gpu_hour_usd
+        data_type: decimal(18, 4)

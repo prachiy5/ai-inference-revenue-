@@ -1,0 +1,12 @@
+snapshots:
+  - name: snap_crm_accounts
+    description: >
+      History of CRM account changes (segment, owner, name, merges). The CRM only keeps the current value,
+      so this snapshot is the only way to answer "which segment was this account in last quarter?".
+    relation: source('crm', 'crm_accounts')
+    config:
+      schema: snapshots
+      unique_key: account_id
+      strategy: check
+      check_cols: [account_name, segment, sales_owner, merged_into_account_id]
+      hard_deletes: invalidate

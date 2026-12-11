@@ -1,0 +1,22 @@
+version: 2
+
+models:
+  - name: audit_usage_quarantine
+    description: Every usage event that was not billed, with the reason. Review this before trusting revenue.
+    columns:
+      - name: event_id
+        data_tests: [unique, not_null]
+      - name: rejection_reason
+        data_tests: [not_null]
+
+  - name: audit_pipeline_health_daily
+    description: Daily data-quality scorecard for the metering feed. Test-account traffic is counted separately because it is expected, not an error.
+    data_tests:
+      - expression_is_true:
+          arguments:
+            expression: "events < 100 or coalesce(rejection_rate, 0) < 0.03"
+          config:
+            severity: warn
+    columns:
+      - name: usage_date
+        data_tests: [unique, not_null]

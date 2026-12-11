@@ -1,0 +1,147 @@
+version: 2
+
+models:
+  - name: int_account_id_map
+    description: Maps every account id ever seen (including merged duplicates) to the surviving account id.
+    columns:
+      - name: source_account_id
+        data_tests: [unique, not_null]
+      - name: account_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_crm__accounts')
+                field: account_id
+
+  - name: int_usage_events__validated
+    description: Every de-duplicated event with a verdict. is_billable = true, or a rejection_reason saying why not.
+    columns:
+      - name: event_id
+        data_tests: [unique, not_null]
+      - name: rejection_reason
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [missing_account_id, unknown_account, test_account, unreadable_timestamp,
+                         after_reporting_date, unknown_sku, negative_quantity, zero_quantity]
+
+  - name: int_usage_events__priced
+    description: Billable events priced at the list price in effect on the usage date (as-of join to the price book).
+    columns:
+      - name: event_id
+        data_tests: [unique, not_null]
+      - name: list_amount_usd
+        description: Every billable event must find a price. A null here means a SKU was used before it had a price.
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                min_value: 0
+
+  - name: int_contract_versions
+    description: Contract changelog turned into validity windows (SCD type 2). A version is valid from valid_from until valid_to (exclusive).
+    columns:
+      - name: change_id
+        data_tests: [unique, not_null]
+      - name: account_id
+        data_tests: [not_null]
+      - name: plan_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [committed_spend, payg]
+
+  - name: int_account_months
+    description: One row per account per month from first activity to the reporting date, including empty months.
+
+  - name: int_account_monthly_billing
+    description: What each account owes each month under its contract terms, computed with all usage and with only the usage known at invoice time.
+
+unit_tests:
+  - name: test_price_is_taken_as_of_the_usage_date
+    description: >
+      Llama 3.1 70B dropped from $0.88 to $0.60 per million tokens on 2026-06-01. Usage on May 31 pays the old
+      price, usage on June 1 pays the new one. An H100 hour on 2026-04-01 pays the new $3.25 rate.
+    model: int_usage_events__priced
+    given:
+      - input: ref('int_usage_events__validated')
+        rows:
+          - {event_id: may31, account_id: A, product_line: serverless, sku: llama-3.1-70b-instruct, input_tokens: 1000000, output_tokens: 1000000, gpu_seconds: null, usage_date: "2026-05-31", is_billable: true}
+          - {event_id: jun01, account_id: A, product_line: serverless, sku: llama-3.1-70b-instruct, input_tokens: 1000000, output_tokens: 1000000, gpu_seconds: null, usage_date: "2026-06-01", is_billable: true}
+          - {event_id: gpu, account_id: A, product_line: dedicated, sku: h100-80gb, input_tokens: null, output_tokens: null, gpu_seconds: 7200, usage_date: "2026-04-01", is_billable: true}
+          - {event_id: rejected, account_id: A, product_line: dedicated, sku: h100-80gb, input_tokens: null, output_tokens: null, gpu_seconds: 7200, usage_date: "2026-04-01", is_billable: false}
+      - input: ref('price_book')
+        format: csv
+        fixture: price_book_fixture
+    expect:
+      rows:
+        - {event_id: may31, list_amount_usd: 1.76}
+        - {event_id: jun01, list_amount_usd: 1.20}
+        - {event_id: gpu, list_amount_usd: 6.50}
+
+  - name: test_commit_true_up_overage_and_payg
+    description: >
+      Three accounts in the same month.
+      Commit $1,000 with 10% discount and $500 list usage -> pays the $1,000 minimum ($550 true-up).
+      Commit $1,000 with 10% discount and $2,000 list usage -> pays $1,800 ($800 overage).
+      Pay-as-you-go with $300 list usage -> pays $300.
+    model: int_account_monthly_billing
+    given:
+      - input: ref('int_account_months')
+        rows:
+          - {account_id: under, revenue_month: "2026-03-01"}
+          - {account_id: over, revenue_month: "2026-03-01"}
+          - {account_id: payg, revenue_month: "2026-03-01"}
+      - input: ref('int_usage_events__priced')
+        rows:
+          - {account_id: under, usage_month: "2026-03-01", product_line: serverless, list_amount_usd: 500, ingested_at: "2026-03-10 00:00:00"}
+          - {account_id: over, usage_month: "2026-03-01", product_line: dedicated, list_amount_usd: 2000, ingested_at: "2026-03-10 00:00:00"}
+          - {account_id: payg, usage_month: "2026-03-01", product_line: serverless, list_amount_usd: 200, ingested_at: "2026-03-10 00:00:00"}
+          - {account_id: payg, usage_month: "2026-03-01", product_line: serverless, list_amount_usd: 100, ingested_at: "2026-04-10 00:00:00"}
+      - input: ref('int_contract_versions')
+        rows:
+          - {account_id: under, contract_id: c1, plan_type: committed_spend, monthly_commit_usd: 1000, discount_pct: 0.10, valid_from: "2026-01-01", valid_to: null}
+          - {account_id: over, contract_id: c2, plan_type: committed_spend, monthly_commit_usd: 1000, discount_pct: 0.10, valid_from: "2026-01-01", valid_to: null}
+    expect:
+      rows:
+        - {account_id: under, plan_type: committed_spend, billable_usd: 1000, billable_at_invoice_run_usd: 1000, commit_true_up_usd: 550, overage_usd: 0}
+        - {account_id: over, plan_type: committed_spend, billable_usd: 1800, billable_at_invoice_run_usd: 1800, commit_true_up_usd: 0, overage_usd: 800}
+        - {account_id: payg, plan_type: payg, billable_usd: 300, billable_at_invoice_run_usd: 200, commit_true_up_usd: 0, overage_usd: 0}
+
+  - name: test_events_get_a_rejection_reason
+    description: Bad events are labelled, not dropped. Merged account ids resolve to the surviving account.
+    model: int_usage_events__validated
+    overrides:
+      vars:
+        as_of_date: "2026-11-30"
+    given:
+      - input: ref('stg_metering__usage_events')
+        rows:
+          - {event_id: ok, account_id: ACC-1, product_line: serverless, model_name: llama-3.1-8b, input_tokens: 10, output_tokens: 5, event_at: "2026-03-01 10:00:00", usage_date: "2026-03-01"}
+          - {event_id: merged, account_id: ACC-OLD, product_line: dedicated, gpu_type: h100, gpu_seconds: 60, event_at: "2026-03-01 10:00:00", usage_date: "2026-03-01"}
+          - {event_id: no_account, account_id: null, product_line: serverless, model_name: llama-3.1-8b, input_tokens: 10, output_tokens: 5, event_at: "2026-03-01 10:00:00", usage_date: "2026-03-01"}
+          - {event_id: test_acct, account_id: ACC-T, product_line: serverless, model_name: llama-3.1-8b, input_tokens: 10, output_tokens: 5, event_at: "2026-03-01 10:00:00", usage_date: "2026-03-01"}
+          - {event_id: bad_model, account_id: ACC-1, product_line: serverless, model_name: internal-eval-model, input_tokens: 10, output_tokens: 5, event_at: "2026-03-01 10:00:00", usage_date: "2026-03-01"}
+          - {event_id: negative, account_id: ACC-1, product_line: serverless, model_name: llama-3.1-8b, input_tokens: 10, output_tokens: -5, event_at: "2026-03-01 10:00:00", usage_date: "2026-03-01"}
+      - input: ref('int_account_id_map')
+        rows:
+          - {source_account_id: ACC-1, account_id: ACC-1}
+          - {source_account_id: ACC-OLD, account_id: ACC-1}
+          - {source_account_id: ACC-T, account_id: ACC-T}
+      - input: ref('stg_crm__accounts')
+        rows:
+          - {account_id: ACC-1, is_test_account: false}
+          - {account_id: ACC-T, is_test_account: true}
+      - input: ref('sku_aliases')
+        rows:
+          - {raw_name: llama-3.1-8b, product_line: serverless, sku: llama-3.1-8b-instruct}
+          - {raw_name: h100, product_line: dedicated, sku: h100-80gb}
+    expect:
+      rows:
+        - {event_id: ok, account_id: ACC-1, is_billable: true, rejection_reason: null}
+        - {event_id: merged, account_id: ACC-1, is_billable: true, rejection_reason: null}
+        - {event_id: no_account, account_id: null, is_billable: false, rejection_reason: missing_account_id}
+        - {event_id: test_acct, account_id: ACC-T, is_billable: false, rejection_reason: test_account}
+        - {event_id: bad_model, account_id: ACC-1, is_billable: false, rejection_reason: unknown_sku}
+        - {event_id: negative, account_id: ACC-1, is_billable: false, rejection_reason: negative_quantity}

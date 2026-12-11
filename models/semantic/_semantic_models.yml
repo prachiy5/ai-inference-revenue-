@@ -1,0 +1,170 @@
+version: 2
+
+# dbt Semantic Layer (MetricFlow). Metrics are defined once here, so every dashboard and
+# notebook gets the same ARR, revenue and usage numbers.
+
+semantic_models:
+  - name: account_monthly_revenue
+    description: Revenue and ARR per account per month.
+    model: ref('fct_account_monthly_revenue')
+    defaults:
+      agg_time_dimension: revenue_month
+    entities:
+      - name: account_month
+        type: primary
+        expr: account_month_id
+      - name: account
+        type: foreign
+        expr: account_id
+    dimensions:
+      - name: revenue_month
+        type: time
+        type_params:
+          time_granularity: month
+      - name: plan_type
+        type: categorical
+      - name: revenue_segment
+        type: categorical
+        expr: segment
+    measures:
+      - name: billable_revenue
+        agg: sum
+        expr: billable_revenue_usd
+      - name: committed_revenue
+        agg: sum
+        expr: committed_revenue_usd
+      - name: overage_revenue
+        agg: sum
+        expr: overage_revenue_usd
+      - name: commit_true_up
+        agg: sum
+        expr: commit_true_up_usd
+      - name: arr
+        description: ARR is a balance, not a flow, so it is not summed across months.
+        agg: sum
+        expr: arr_usd
+        non_additive_dimension:
+          name: revenue_month
+          window_choice: max
+      - name: paying_accounts
+        agg: count_distinct
+        expr: case when billable_revenue_usd > 0 then account_id end
+
+  - name: accounts
+    description: Customer accounts.
+    model: ref('dim_accounts')
+    entities:
+      - name: account
+        type: primary
+        expr: account_id
+    dimensions:
+      - name: segment
+        type: categorical
+      - name: region
+        type: categorical
+      - name: account_status
+        type: categorical
+
+  - name: usage_daily
+    description: Daily usage per account and SKU.
+    model: ref('fct_usage_daily')
+    defaults:
+      agg_time_dimension: usage_date
+    entities:
+      - name: usage_day
+        type: primary
+        expr: usage_day_id
+      - name: account
+        type: foreign
+        expr: account_id
+    dimensions:
+      - name: usage_date
+        type: time
+        type_params:
+          time_granularity: day
+      - name: product_line
+        type: categorical
+      - name: sku
+        type: categorical
+    measures:
+      - name: tokens
+        agg: sum
+        expr: input_tokens + output_tokens
+      - name: gpu_hours
+        agg: sum
+      - name: usage_list_amount
+        agg: sum
+        expr: list_amount_usd
+      - name: dedicated_list_amount
+        agg: sum
+        expr: case when product_line = 'dedicated' then list_amount_usd else 0 end
+
+metrics:
+  - name: billable_revenue
+    label: Billable revenue
+    type: simple
+    type_params:
+      measure: billable_revenue
+
+  - name: arr
+    label: ARR
+    description: Committed ARR plus trailing-3-month usage ARR, at the end of the period.
+    type: simple
+    type_params:
+      measure: arr
+
+  - name: overage_revenue
+    label: Overage revenue
+    type: simple
+    type_params:
+      measure: overage_revenue
+
+  - name: dedicated_list_revenue
+    label: Dedicated GPU revenue at list price
+    type: simple
+    type_params:
+      measure: dedicated_list_amount
+
+  - name: overage_share_of_revenue
+    label: Overage share of revenue
+    description: How much revenue comes from usage above commitments. A rising share is an upsell signal.
+    type: ratio
+    type_params:
+      numerator: overage_revenue
+      denominator: billable_revenue
+
+  - name: paying_accounts
+    label: Paying accounts
+    type: simple
+    type_params:
+      measure: paying_accounts
+
+  - name: tokens_served
+    label: Tokens served
+    type: simple
+    type_params:
+      measure: tokens
+
+  - name: gpu_hours_sold
+    label: Dedicated GPU-hours sold
+    type: simple
+    type_params:
+      measure: gpu_hours
+
+  - name: revenue_per_gpu_hour
+    label: List revenue per GPU-hour
+    type: ratio
+    type_params:
+      numerator: dedicated_list_revenue
+      denominator: gpu_hours_sold
+
+  - name: arr_growth_mom
+    label: ARR growth, month over month
+    type: derived
+    type_params:
+      expr: (arr - arr_last_month) / nullif(arr_last_month, 0)
+      metrics:
+        - name: arr
+        - name: arr
+          offset_window: 1 month
+          alias: arr_last_month

@@ -1,0 +1,109 @@
+version: 2
+
+models:
+  - name: fct_usage_daily
+    description: >
+      Daily usage per account and SKU at list price. Incremental and safe for late data: it rebuilds every
+      (account, day, SKU) group touched by newly ingested events. A singular test proves it always equals
+      a full rebuild.
+    access: public
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: usage_day_id
+        data_type: varchar
+        constraints: [{type: not_null}]
+        data_tests: [unique]
+      - name: account_id
+        data_type: varchar
+        constraints: [{type: not_null}]
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_accounts')
+                field: account_id
+      - name: usage_date
+        data_type: date
+        constraints: [{type: not_null}]
+      - name: usage_month
+        data_type: date
+      - name: product_line
+        data_type: varchar
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [serverless, dedicated]
+      - name: sku
+        data_type: varchar
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('sku_aliases')
+                field: sku
+      - name: event_count
+        data_type: bigint
+      - name: input_tokens
+        data_type: bigint
+      - name: output_tokens
+        data_type: bigint
+      - name: gpu_hours
+        data_type: double
+      - name: list_amount_usd
+        data_type: double
+        description: Usage at list price, before contract discounts.
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+          - reconciles_with:
+              arguments:
+                to: ref('int_usage_events__priced')
+                to_column: list_amount_usd
+                tolerance: 0.05
+      - name: last_ingested_at
+        data_type: timestamp
+        description: The latest ingestion time in the group. Drives the incremental watermark.
+
+  - name: dim_accounts
+    description: One row per real customer account (merged duplicates folded in), with lifecycle status and current ARR.
+    access: public
+    config:
+      contract: {enforced: true}
+    columns:
+      - name: account_id
+        data_type: varchar
+        constraints: [{type: not_null}, {type: primary_key}]
+        data_tests: [unique]
+      - name: account_name
+        data_type: varchar
+      - name: segment
+        data_type: varchar
+      - name: region
+        data_type: varchar
+      - name: sales_owner
+        data_type: varchar
+      - name: created_date
+        data_type: date
+      - name: is_test_account
+        data_type: boolean
+      - name: merged_account_ids
+        data_type: varchar
+        description: Old duplicate account ids that were merged into this one.
+      - name: first_usage_date
+        data_type: date
+      - name: last_usage_date
+        data_type: date
+      - name: first_revenue_month
+        data_type: date
+      - name: current_plan_type
+        data_type: varchar
+      - name: current_arr_usd
+        data_type: decimal(18, 2)
+      - name: lifetime_billable_revenue_usd
+        data_type: decimal(18, 2)
+      - name: account_status
+        data_type: varchar
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [active, churned, never_active, internal]

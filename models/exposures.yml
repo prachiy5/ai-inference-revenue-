@@ -1,0 +1,26 @@
+version: 2
+
+exposures:
+  - name: finance_revenue_dashboard
+    label: Finance revenue dashboard
+    type: dashboard
+    maturity: high
+    description: Monthly board metrics (ARR waterfall, NRR / GRR) and the revenue-leakage review used at month-end close.
+    depends_on:
+      - ref('fct_arr_bridge_monthly')
+      - ref('fct_net_revenue_retention')
+      - ref('fct_billing_reconciliation')
+    owner:
+      name: Finance Analytics
+      email: finance-analytics@kestrel.example
+
+  - name: gpu_capacity_planning
+    label: GPU capacity and margin review
+    type: analysis
+    maturity: medium
+    description: Monthly review of GPU-hours sold and gross margin by GPU type, used to plan reserved capacity.
+    depends_on:
+      - ref('fct_gpu_unit_economics')
+    owner:
+      name: Product Analytics
+      email: product-analytics@kestrel.example

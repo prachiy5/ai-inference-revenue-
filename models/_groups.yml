@@ -1,0 +1,12 @@
+version: 2
+
+# Ownership. Finance owns revenue numbers; Product owns usage and unit economics.
+groups:
+  - name: finance
+    owner:
+      name: Finance Analytics
+      email: finance-analytics@kestrel.example
+  - name: product
+    owner:
+      name: Product Analytics
+      email: product-analytics@kestrel.example

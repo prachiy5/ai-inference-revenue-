@@ -1,0 +1,46 @@
+version: 2
+
+# Raw extracts land as CSV files (like files dropped in a data lake).
+# The on-run-start hook `register_raw_files` exposes each file as a view in the source's schema,
+# with every column as text, so all typing and cleaning happens in staging, where it is tested.
+sources:
+  - name: crm
+    description: Account records exported from the CRM.
+    meta:
+      raw_folder: data/raw
+    tables:
+      - name: crm_accounts
+        description: One row per CRM account record. Includes test accounts and duplicate records that were later merged.
+        columns:
+          - name: account_id
+            data_tests: [not_null, unique]
+
+  - name: billing
+    description: The billing system's contract changelog and the invoices it issued.
+    meta:
+      raw_folder: data/raw
+    tables:
+      - name: contract_changes
+        description: Append-only log of contract events (new, amendment, renewal, cancellation). The sync sometimes sends a change twice.
+      - name: invoices
+        description: Invoices as issued, including voided duplicates.
+        columns:
+          - name: invoice_id
+            data_tests: [not_null, unique]
+
+  - name: metering
+    description: Usage events emitted by the inference gateway and GPU schedulers.
+    meta:
+      raw_folder: data/raw
+    tables:
+      - name: usage_events
+        description: >
+          One row per metering batch. Delivery is at-least-once, so the same event_id can arrive twice.
+          Events can arrive days late. Timestamps come in three formats.
+        config:
+          loaded_at_field: "cast(ingested_at as timestamp)"
+          freshness:
+            warn_after: {count: 2, period: day}
+        columns:
+          - name: event_id
+            data_tests: [not_null]

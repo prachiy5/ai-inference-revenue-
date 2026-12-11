@@ -1,0 +1,72 @@
+name: inference_revenue
+version: "1.0.0"
+config-version: 2
+profile: inference_revenue
+
+model-paths: ["models"]
+analysis-paths: ["analyses"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+
+clean-targets: ["target", "dbt_packages"]
+
+on-run-start:
+  - "{{ register_raw_files() }}"
+
+vars:
+  # The reporting date. Months after this are not reported.
+  as_of_date: "2026-11-30"
+  # The billing system runs invoices this many hours after a month closes (the 3rd at 06:00 UTC).
+  invoice_run_offset_hours: 54
+  # How far back the incremental usage model re-checks, measured on ingestion time.
+  ingestion_lookback_days: 3
+  # A billing variance smaller than this is treated as rounding noise.
+  reconciliation_tolerance_usd: 1.00
+  # Usage that arrived after the invoice run is flagged when it is more than this share of the bill.
+  late_usage_materiality_pct: 0.01
+
+seeds:
+  inference_revenue:
+    +schema: reference
+    price_book:
+      +column_types:
+        unit_price_usd: decimal(10, 4)
+        effective_from: date
+        effective_to: date
+    gpu_unit_costs:
+      +column_types:
+        cost_per_gpu_hour_usd: decimal(10, 4)
+        effective_from: date
+        effective_to: date
+
+models:
+  inference_revenue:
+    staging:
+      +schema: staging
+      +materialized: view
+    intermediate:
+      +schema: intermediate
+      +materialized: view
+    marts:
+      +materialized: table
+      core:
+        +schema: core
+      finance:
+        +schema: finance
+        +group: finance
+      product:
+        +schema: product
+        +group: product
+      audit:
+        +schema: audit
+      utilities:
+        +schema: utilities
+
+data_tests:
+  inference_revenue:
+    +severity: error
+
+flags:
+  send_anonymous_usage_stats: false

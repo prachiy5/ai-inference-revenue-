@@ -1,0 +1,118 @@
+version: 2
+
+models:
+  - name: stg_crm__accounts
+    description: >
+      CRM accounts, cleaned. Company names are normalized ("  BLUEFIN FINANCE , Inc." -> "Bluefin Finance"),
+      segment spellings are mapped to three values, three date formats are parsed, and test or internal
+      accounts are flagged by the flag OR by their name, because the flag is unreliable.
+    columns:
+      - name: account_id
+        data_tests: [unique, not_null]
+      - name: segment
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [startup, mid_market, enterprise, unknown]
+      - name: created_date
+        description: Parsed from YYYY-MM-DD, MM/DD/YYYY or a full timestamp.
+        data_tests: [not_null]
+      - name: merged_into_account_id
+        description: Set when this record is a duplicate that was merged into another account.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_crm__accounts')
+                field: account_id
+
+  - name: stg_billing__contract_changes
+    description: Contract changelog, typed and de-duplicated. Discounts arrive as "12%" or "0.12" and are stored as 0.12.
+    columns:
+      - name: change_id
+        data_tests: [unique, not_null]
+      - name: change_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [new, amendment, renewal, cancellation]
+      - name: discount_pct
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 0.5
+      - name: effective_date
+        data_tests: [not_null]
+
+  - name: stg_billing__invoices
+    columns:
+      - name: invoice_id
+        data_tests: [unique, not_null]
+      - name: billing_month
+        data_tests: [not_null]
+      - name: invoice_status
+        description: Lower-cased, so "PAID" and "paid" are the same.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [paid, open, void]
+      - name: currency
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [USD]
+
+  - name: stg_metering__usage_events
+    description: >
+      Metering events, one row per event_id (duplicate deliveries removed, first delivery kept).
+      Timestamps from three formats are converted to UTC. Bad rows are kept here and judged in
+      int_usage_events__validated.
+    columns:
+      - name: event_id
+        data_tests: [unique, not_null]
+      - name: event_at
+        description: When the usage happened, in UTC.
+        data_tests: [not_null]
+      - name: ingested_at
+        description: When the event reached the warehouse, in UTC. Late events have a much later value.
+        data_tests: [not_null]
+      - name: delivery_count
+        description: How many times this event_id was delivered (1 = no duplicates).
+      - name: product_line
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [serverless, dedicated]
+
+unit_tests:
+  - name: test_usage_events_parse_three_timestamp_formats_and_dedupe
+    description: >
+      The same moment sent as ISO-Z, as local time with an offset, and as epoch milliseconds must all
+      become 2026-03-04 13:22:11 UTC. A duplicate delivery keeps the first arrival.
+    model: stg_metering__usage_events
+    given:
+      - input: source('metering', 'usage_events')
+        rows:
+          - {event_id: e1, account_id: " acc-1001", product_line: serverless, model_name: "Meta-Llama/Llama-3.1-8B-Instruct ", gpu_type: "", input_tokens: "100", output_tokens: "50", gpu_seconds: "", event_ts: "2026-03-04T13:22:11Z", ingested_at: "2026-03-04T13:30:00.000Z", region: NA}
+          - {event_id: e2, account_id: ACC-1001, product_line: serverless, model_name: llama-3.1-8b-instruct, gpu_type: "", input_tokens: "100", output_tokens: "50", gpu_seconds: "", event_ts: "2026-03-04 05:22:11-08:00", ingested_at: "2026-03-04T13:30:00.000Z", region: NA}
+          - {event_id: e3, account_id: ACC-1001, product_line: dedicated, model_name: "", gpu_type: H100, input_tokens: "", output_tokens: "", gpu_seconds: "3600", event_ts: "1772630531000", ingested_at: "2026-03-04T13:30:00.000Z", region: NA}
+          - {event_id: e3, account_id: ACC-1001, product_line: dedicated, model_name: "", gpu_type: H100, input_tokens: "", output_tokens: "", gpu_seconds: "3600", event_ts: "1772630531000", ingested_at: "2026-03-04T13:45:00.000Z", region: NA}
+    expect:
+      rows:
+        - {event_id: e1, account_id: ACC-1001, model_name: meta-llama/llama-3.1-8b-instruct, event_at: "2026-03-04 13:22:11", delivery_count: 1, ingested_at: "2026-03-04 13:30:00"}
+        - {event_id: e2, account_id: ACC-1001, model_name: llama-3.1-8b-instruct, event_at: "2026-03-04 13:22:11", delivery_count: 1, ingested_at: "2026-03-04 13:30:00"}
+        - {event_id: e3, account_id: ACC-1001, model_name: null, event_at: "2026-03-04 13:22:11", delivery_count: 2, ingested_at: "2026-03-04 13:30:00"}
+
+  - name: test_contract_discount_formats
+    description: A discount sent as "12%" and as "0.12" must mean the same thing, and a double-sent change is kept once.
+    model: stg_billing__contract_changes
+    given:
+      - input: source('billing', 'contract_changes')
+        rows:
+          - {change_id: C-01, contract_id: C, account_id: ACC-1, change_type: new, plan_type: committed_spend, monthly_commit_usd: "5000.00", discount_pct: "12%", term_months: "12", effective_date: "2026-01-01", recorded_at: "2026-01-02 10:00:00"}
+          - {change_id: C-01, contract_id: C, account_id: ACC-1, change_type: new, plan_type: committed_spend, monthly_commit_usd: "5000.00", discount_pct: "12%", term_months: "12", effective_date: "2026-01-01", recorded_at: "2026-01-02 10:05:00"}
+          - {change_id: C-02, contract_id: C, account_id: ACC-1, change_type: amendment, plan_type: committed_spend, monthly_commit_usd: "8000.00", discount_pct: "0.12", term_months: "", effective_date: "2026-07-01", recorded_at: "2026-07-03 10:00:00"}
+    expect:
+      rows:
+        - {change_id: C-01, discount_pct: 0.12, monthly_commit_usd: 5000.00}
+        - {change_id: C-02, discount_pct: 0.12, monthly_commit_usd: 8000.00}

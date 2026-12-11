@@ -1,0 +1,74 @@
+flowchart LR
+  audit_pipeline_health_daily["audit_pipeline_health_daily"]:::audit
+  audit_usage_quarantine["audit_usage_quarantine"]:::audit
+  billing__contract_changes["billing.contract_changes"]:::src
+  billing__invoices["billing.invoices"]:::src
+  crm__crm_accounts["crm.crm_accounts"]:::src
+  dim_accounts["dim_accounts"]:::core
+  fct_account_monthly_revenue["fct_account_monthly_revenue"]:::finance
+  fct_arr_bridge_monthly["fct_arr_bridge_monthly"]:::finance
+  fct_arr_movements["fct_arr_movements"]:::finance
+  fct_billing_reconciliation["fct_billing_reconciliation"]:::finance
+  fct_gpu_unit_economics["fct_gpu_unit_economics"]:::product
+  fct_net_revenue_retention["fct_net_revenue_retention"]:::finance
+  fct_usage_daily["fct_usage_daily"]:::core
+  gpu_unit_costs["gpu_unit_costs"]:::seed
+  int_account_id_map["int_account_id_map"]:::intermediate
+  int_account_monthly_billing["int_account_monthly_billing"]:::intermediate
+  int_account_months["int_account_months"]:::intermediate
+  int_contract_versions["int_contract_versions"]:::intermediate
+  int_usage_events__priced["int_usage_events__priced"]:::intermediate
+  int_usage_events__validated["int_usage_events__validated"]:::intermediate
+  metering__usage_events["metering.usage_events"]:::src
+  price_book["price_book"]:::seed
+  sku_aliases["sku_aliases"]:::seed
+  snap_crm_accounts["snap_crm_accounts"]:::snap
+  stg_billing__contract_changes["stg_billing__contract_changes"]:::staging
+  stg_billing__invoices["stg_billing__invoices"]:::staging
+  stg_crm__accounts["stg_crm__accounts"]:::staging
+  stg_metering__usage_events["stg_metering__usage_events"]:::staging
+  fct_account_monthly_revenue --> dim_accounts
+  fct_account_monthly_revenue --> fct_arr_bridge_monthly
+  fct_account_monthly_revenue --> fct_arr_movements
+  fct_account_monthly_revenue --> fct_net_revenue_retention
+  fct_arr_movements --> fct_arr_bridge_monthly
+  fct_usage_daily --> dim_accounts
+  fct_usage_daily --> fct_gpu_unit_economics
+  int_account_id_map --> fct_billing_reconciliation
+  int_account_id_map --> int_contract_versions
+  int_account_id_map --> int_usage_events__validated
+  int_account_monthly_billing --> fct_account_monthly_revenue
+  int_account_monthly_billing --> fct_billing_reconciliation
+  int_account_months --> int_account_monthly_billing
+  int_contract_versions --> int_account_monthly_billing
+  int_contract_versions --> int_account_months
+  int_usage_events__priced --> fct_usage_daily
+  int_usage_events__priced --> int_account_monthly_billing
+  int_usage_events__priced --> int_account_months
+  int_usage_events__validated --> audit_pipeline_health_daily
+  int_usage_events__validated --> audit_usage_quarantine
+  int_usage_events__validated --> int_usage_events__priced
+  stg_billing__contract_changes --> int_contract_versions
+  stg_billing__invoices --> fct_billing_reconciliation
+  stg_crm__accounts --> dim_accounts
+  stg_crm__accounts --> fct_account_monthly_revenue
+  stg_crm__accounts --> int_account_id_map
+  stg_crm__accounts --> int_usage_events__validated
+  stg_metering__usage_events --> int_usage_events__validated
+  gpu_unit_costs --> fct_gpu_unit_economics
+  price_book --> int_usage_events__priced
+  sku_aliases --> int_usage_events__validated
+  billing__contract_changes --> stg_billing__contract_changes
+  billing__invoices --> stg_billing__invoices
+  crm__crm_accounts --> stg_crm__accounts
+  crm__crm_accounts --> snap_crm_accounts
+  metering__usage_events --> stg_metering__usage_events
+  classDef src fill:#f6d5b0,stroke:#b5651d,color:#222
+  classDef seed fill:#e8e1f5,stroke:#6a4c93,color:#222
+  classDef snap fill:#eeeeee,stroke:#777,color:#222
+  classDef staging fill:#d6ecff,stroke:#2b6cb0,color:#222
+  classDef intermediate fill:#c6efce,stroke:#2f855a,color:#222
+  classDef core fill:#ffe9a8,stroke:#b7791f,color:#222
+  classDef finance fill:#ffd1d1,stroke:#c53030,color:#222
+  classDef product fill:#ffd1d1,stroke:#c53030,color:#222
+  classDef audit fill:#e2e8f0,stroke:#4a5568,color:#222

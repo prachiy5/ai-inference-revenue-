@@ -1,0 +1,50 @@
+name: dbt CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      DBT_PROFILES_DIR: .
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dbt, DuckDB and MetricFlow
+        run: pip install -r requirements.txt
+
+      - name: Generate the raw data
+        run: python scripts/generate_data.py
+
+      - name: dbt build (seeds, snapshot, models, data tests, unit tests)
+        run: dbt build
+
+      - name: Validate the semantic layer
+        run: mf validate-configs
+
+      - name: Query a metric through the semantic layer
+        run: mf query --metrics arr,billable_revenue --group-by metric_time__month --order -metric_time__month --limit 3
+
+      - name: Prove the incremental model handles late-arriving data
+        run: ./scripts/prove_incremental.sh
+
+      - name: Generate docs
+        run: dbt docs generate
+
+      - name: Upload docs site
+        uses: actions/upload-artifact@v4
+        with:
+          name: dbt-docs
+          path: |
+            target/index.html
+            target/manifest.json
+            target/catalog.json
